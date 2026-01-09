@@ -9,6 +9,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Windows.Forms;
 using HuntingDog.Core;
 //using Microsoft.SqlServer.Management.Smo.RegSvrEnum;
 using Microsoft.SqlServer.Management.Common;
@@ -27,8 +28,6 @@ namespace DatabaseObjectSearcher
         protected readonly Log log = LogFactory.GetLog();
 
         private static IObjectExplorerService _objExplorer = null;
-
-        private static Boolean? _is2008R2 = null;
 
         public event Action<SqlConnectionInfo> OnNewServerConnected;
 
@@ -51,138 +50,159 @@ namespace DatabaseObjectSearcher
         {
             if (_objExplorer == null)
             {
-                _objExplorer = (IObjectExplorerService) ServiceCache.ServiceProvider.GetService(typeof(IObjectExplorerService));
+                // For VSIX: Use SSMSServiceProvider
+                // For COM Add-in: Fall back to ServiceCache
+                try
+                {
+                    if (HuntingDog.VSIX.SSMSServiceProvider.Instance != null)
+                    {
+                        _objExplorer = HuntingDog.VSIX.SSMSServiceProvider.Instance.ObjectExplorerService;
+                    }
+                }
+                catch
+                {
+                    // SSMSServiceProvider not available, try ServiceCache (COM Add-in)
+                    _objExplorer = (IObjectExplorerService) ServiceCache.ServiceProvider.GetService(typeof(IObjectExplorerService));
+                }
             }
 
             return _objExplorer;
         }
 
-        public static Boolean Is2008R2
-        {
-            get
-            {
-                if (_is2008R2 == null)
-                {
-                    _is2008R2 = true;
-
-                    try
-                    {
-                        var eventProvider = Assembly.Load("SqlWorkbench.Interfaces").GetType("Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer.IObjectExplorerEventProvider");
-
-                        if (eventProvider != null)
-                        {
-                            _is2008R2 = false;
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // if exception happened then we decide that it is 2008
-                    }
-                }
-
-                return _is2008R2.Value;
-            }
-        }
-
-        private void SetNON2008R2ObjectExplorerEventProvider()
-        {
-            // the old way of doing things
-            //IObjectExplorerEventProvider objectExplorer = (IObjectExplorerEventProvider)Common.ObjectExplorerService.GetService(typeof(IObjectExplorerEventProvider));
-            //objectExplorer.SelectionChanged += new NodesChangedEventHandler(objectExplorer_SelectionChanged);
-            var t = Assembly.Load("SqlWorkbench.Interfaces").GetType("Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer.IObjectExplorerEventProvider");
-            MethodInfo mi = this.GetType().GetMethod("Provider_SelectionChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            
-            // get the IObjectExplorerEventProvider from the ObjectExplorerService
-            Object objectExplorer = GetObjectExplorer().GetService(t);
-            EventInfo ei = t.GetEvent("SelectionChanged", System.Reflection.BindingFlags.Public | BindingFlags.Instance);
-
-            // use this overload CreateDelegate(Type type, object firstArgument, MethodInfo method);
-            // the 2nd param is "this" because the method to handle the event is in it.
-            Delegate del = Delegate.CreateDelegate(ei.EventHandlerType, this, mi);
-            ei.AddEventHandler(objectExplorer, del);
-        }
-
-        private void Set2008R2ObjectExplorerEventProvider()
-        {
-            // the old way of doing things
-            //Microsoft.SqlServer.Management.SqlStudio.Explorer.ObjectExplorerService objectExplorer = Common.ObjectExplorerService as Microsoft.SqlServer.Management.SqlStudio.Explorer.ObjectExplorerService;
-            //int nodeCount;
-            //INodeInformation[] nodes;
-            //objectExplorer.GetSelectedNodes(out nodeCount, out nodes);
-            //Microsoft.SqlServer.Management.SqlStudio.Explorer.ContextService contextService = (Microsoft.SqlServer.Management.SqlStudio.Explorer.ContextService)objectExplorer.Container.Components[1];
-            //// or ContextService contextService = (ContextService)objectExplorer.Site.Container.Components[1];
-            //INavigationContextProvider provider = contextService.ObjectExplorerContext;
-            //provider.CurrentContextChanged += new NodesChangedEventHandler(ObjectExplorer_SelectionChanged);
-
-            System.Type t = Assembly.Load("Microsoft.SqlServer.Management.SqlStudio.Explorer").GetType("Microsoft.SqlServer.Management.SqlStudio.Explorer.ObjectExplorerService");
-            MethodInfo mi = this.GetType().GetMethod("Provider_SelectionChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-            Int32 nodeCount;
-            INodeInformation[] nodes;
-            Object objectExplorer = GetObjectExplorer();
-
-            // hack to load the OE in R2
-            (objectExplorer as IObjectExplorerService).GetSelectedNodes(out nodeCount, out nodes);
-
-            PropertyInfo piContainer = t.GetProperty("Container", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-            Object objectExplorerContainer = piContainer.GetValue(objectExplorer, null);
-            PropertyInfo piContextService = objectExplorerContainer.GetType().GetProperty("Components", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-            //object[] indexArgs = { 1 };
-            ComponentCollection objectExplorerComponents = piContextService.GetValue(objectExplorerContainer, null) as ComponentCollection;
-            Object contextService = null;
-
-            foreach (Component component in objectExplorerComponents)
-            {
-                if (component.GetType().FullName.Contains("ContextService"))
-                {
-                    contextService = component;
-                    break;
-                }
-            }
-            if (contextService == null)
-            {
-                throw new Exception("Can't find ObjectExplorer ContextService.");
-            }
-
-            PropertyInfo piObjectExplorerContext = contextService.GetType().GetProperty("ObjectExplorerContext", System.Reflection.BindingFlags.Public | BindingFlags.Instance);
-            Object objectExplorerContext = piObjectExplorerContext.GetValue(contextService, null);
-
-            EventInfo ei = objectExplorerContext.GetType().GetEvent("CurrentContextChanged", System.Reflection.BindingFlags.Public | BindingFlags.Instance);
-
-            Delegate del = Delegate.CreateDelegate(ei.EventHandlerType, this, mi);
-            ei.AddEventHandler(objectExplorerContext, del);
-        }
-
         public void Init()
         {
+            // New TreeView-based event subscription for SSMS 18+
             try
             {
-                /*if (!Is2008R2)
-                    SetNON2008R2ObjectExplorerEventProvider();
-                else
-                    Set2008R2ObjectExplorerEventProvider();
-                 */
-                // old way
-                //var provider = (IObjectExplorerEventProvider)objectExplorer.GetService(typeof(IObjectExplorerEventProvider));
-                //provider.SelectionChanged += new NodesChangedEventHandler(provider_SelectionChanged);
-                //ContextService cs = (ContextService)objExplorerService.Container.Components[0];
-                //cs.ObjectExplorerContext.CurrentContextChanged += new NodesChangedEventHandler(Provider_SelectionChanged);
+                log.Info("ObjectExplorerManager: Initializing TreeView-based event subscription");
+
+                // 1. Get IObjectExplorerService
+                var objectExplorer = GetObjectExplorer();
+                if (objectExplorer == null)
+                {
+                    log.Warn("ObjectExplorerManager: IObjectExplorerService not available");
+                    return;
+                }
+
+                // 2. Access TreeView via Reflection (Object Explorer is internally a TreeView)
+                var treeProperty = objectExplorer.GetType().GetProperty("Tree",
+                    BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.IgnoreCase);
+
+                if (treeProperty == null)
+                {
+                    log.Warn("ObjectExplorerManager: TreeView property not found via reflection");
+                    return;
+                }
+
+                TreeView tree = (TreeView)treeProperty.GetValue(objectExplorer, null);
+                if (tree == null)
+                {
+                    log.Warn("ObjectExplorerManager: TreeView is null");
+                    return;
+                }
+
+                // 3. Subscribe to TreeView events
+                tree.AfterSelect += TreeView_AfterSelect;
+                tree.BeforeExpand += TreeView_BeforeExpand;  // Optional: for server expansion
+
+                log.Info("ObjectExplorerManager: TreeView events subscribed successfully");
             }
             catch (Exception ex)
             {
-                // NEED TO LOG
-                log.Error("Error Initializing object explorer (subscribing selection changed event) " + ex.Message, ex);
+                log.Error("ObjectExplorerManager: Error initializing TreeView-based event subscription", ex);
+                // Continue execution - the extension should still work without event subscription
             }
 
+            // Subscribe to command events for disconnect detection
             try
             {
-                //  System.Threading.Thread.Sleep(80 * 1000);
-                var cmdEvents = (EnvDTE.CommandEvents) ServiceCache.ExtensibilityModel.Events.get_CommandEvents("{00000000-0000-0000-0000-000000000000}", 0);
-                cmdEvents.AfterExecute += this.AfterExecute;
+                EnvDTE.DTE2 dte = null;
+
+                // Try VSIX first, fallback to COM Add-in
+                try
+                {
+                    if (HuntingDog.VSIX.SSMSServiceProvider.Instance != null)
+                    {
+                        dte = HuntingDog.VSIX.SSMSServiceProvider.Instance.ExtensibilityModel;
+                    }
+                }
+                catch
+                {
+                    dte = ServiceCache.ExtensibilityModel;
+                }
+
+                if (dte != null)
+                {
+                    var cmdEvents = (EnvDTE.CommandEvents)dte.Events.get_CommandEvents("{00000000-0000-0000-0000-000000000000}", 0);
+                    cmdEvents.AfterExecute += this.AfterExecute;
+                    log.Info("ObjectExplorerManager: Command events subscribed");
+                }
             }
             catch (Exception ex)
             {
-                log.Error("Error Initializing object explorer  (subscribing command event)" + ex.Message, ex);
+                log.Error("ObjectExplorerManager: Error subscribing to command events", ex);
+            }
+        }
+
+        /// <summary>
+        /// TreeView AfterSelect event handler for SSMS 18+
+        /// Replaces the old IObjectExplorerEventProvider.SelectionChanged
+        /// </summary>
+        private void TreeView_AfterSelect(object sender, TreeViewEventArgs e)
+        {
+            try
+            {
+                // Get selection via IObjectExplorerService
+                var objectExplorer = GetObjectExplorer();
+                if (objectExplorer == null)
+                    return;
+
+                INodeInformation[] selNodes;
+                int selNodesArraySize;
+                objectExplorer.GetSelectedNodes(out selNodesArraySize, out selNodes);
+
+                if (selNodes != null && selNodes.Length > 0)
+                {
+                    foreach (var node in selNodes)
+                    {
+                        // Check if this is a root server node (parent is null)
+                        if (node != null && node.Context != null)
+                        {
+                            var navContext = node.Context as INavigationContext;
+                            if (navContext != null && navContext.Parent == null)
+                            {
+                                log.Info("ObjectExplorerManager: New Server Connected - " + navContext.Name);
+
+                                // Fire OnNewServerConnected event
+                                if (OnNewServerConnected != null)
+                                {
+                                    OnNewServerConnected((SqlConnectionInfo)navContext.Connection);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("ObjectExplorerManager: TreeView_AfterSelect error", ex);
+            }
+        }
+
+        /// <summary>
+        /// TreeView BeforeExpand event handler (optional)
+        /// Can be used to detect when a server node is being expanded
+        /// </summary>
+        private void TreeView_BeforeExpand(object sender, TreeViewCancelEventArgs e)
+        {
+            try
+            {
+                // Optional: Add logic here if needed
+                // Currently just a placeholder for future enhancements
+            }
+            catch (Exception ex)
+            {
+                log.Error("ObjectExplorerManager: TreeView_BeforeExpand error", ex);
             }
         }
 
@@ -240,54 +260,66 @@ namespace DatabaseObjectSearcher
             return objectTreeControl;
         }
 
-        // ugly reflection hack
+        // Reflection-based hierarchy access for SSMS 18+
         private IExplorerHierarchy GetHierarchyForConnection(SqlConnectionInfo connection)
         {
-            IExplorerHierarchy hierarchy = null;
-
-            if (!Is2008R2)
+            try
             {
                 Type t = GetObjectExplorer().GetType();
                 var getHierarchyMethod = t.GetMethod("GetHierarchy", BindingFlags.Instance | BindingFlags.NonPublic);
-                hierarchy = getHierarchyMethod.Invoke(GetObjectExplorer(), new Object[] { connection, String.Empty }) as IExplorerHierarchy;
-            }
-            else
-            {
-                var objectTreeControl = GetTreeControl_for2008R2Only();
-                var objTreeRype = objectTreeControl.GetType();
-                var getHierarchyMethod = objTreeRype.GetMethod("GetHierarchy", BindingFlags.Instance | BindingFlags.Public);
-                hierarchy = getHierarchyMethod.Invoke(objectTreeControl, new Object[] { connection, String.Empty }) as IExplorerHierarchy;
-            }
 
-            // VS2008 here we have additional param String.Empty - need Dependency Injection in order to make it work?
-            return hierarchy;
+                if (getHierarchyMethod != null)
+                {
+                    return getHierarchyMethod.Invoke(GetObjectExplorer(), new Object[] { connection, String.Empty }) as IExplorerHierarchy;
+                }
+                else
+                {
+                    log.Warn("ObjectExplorerManager: GetHierarchy method not found via reflection");
+                    return null;
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("ObjectExplorerManager: GetHierarchyForConnection failed", ex);
+                return null;
+            }
         }
 
         public IEnumerable<IExplorerHierarchy> GetExplorerHierarchies()
         {
-            if (Is2008R2)
+            // Simplified for SSMS 18+ - uses reflection to access internal hierarchies
+            Type t = GetObjectExplorer().GetType();
+            FieldInfo hierField = t.GetField("hierarchies", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            if (hierField == null)
             {
+                log.Warn("ObjectExplorerManager: 'hierarchies' field not found via reflection");
+                yield break;
+            }
 
-                var objectTreeControl = GetTreeControl_for2008R2Only();
-                var objTreeRype = objectTreeControl.GetType();
-                var hierFieldInfo = objTreeRype.GetField("hierarchies", BindingFlags.Instance | BindingFlags.NonPublic);
-                var hierDictionary = (IEnumerable<KeyValuePair<string, IExplorerHierarchy>>) hierFieldInfo.GetValue(objectTreeControl);
+            var hierValue = hierField.GetValue(GetObjectExplorer());
 
-                foreach (var keyVaklue in hierDictionary)
+            // Try Hashtable first (most common for SSMS 18+)
+            if (hierValue is Hashtable)
+            {
+                var connHT = (Hashtable)hierValue;
+                foreach (IExplorerHierarchy srvHierarchy in connHT.Values)
                 {
-                    yield return keyVaklue.Value;
+                    yield return srvHierarchy;
+                }
+            }
+            // Fallback: Try Dictionary<string, IExplorerHierarchy>
+            else if (hierValue is IEnumerable<KeyValuePair<string, IExplorerHierarchy>>)
+            {
+                var hierDictionary = (IEnumerable<KeyValuePair<string, IExplorerHierarchy>>)hierValue;
+                foreach (var keyValue in hierDictionary)
+                {
+                    yield return keyValue.Value;
                 }
             }
             else
             {
-                Type t = GetObjectExplorer().GetType();
-                FieldInfo getHierarchyMethod = t.GetField("hierarchies", BindingFlags.Instance | BindingFlags.NonPublic);
-                var connHT = (Hashtable) getHierarchyMethod.GetValue(GetObjectExplorer());
-
-                foreach (IExplorerHierarchy srvHerarchy in connHT.Values)
-                {
-                    yield return srvHerarchy;
-                }
+                log.Warn("ObjectExplorerManager: Unknown type for 'hierarchies' field: " + (hierValue?.GetType().FullName ?? "null"));
             }
         }
 

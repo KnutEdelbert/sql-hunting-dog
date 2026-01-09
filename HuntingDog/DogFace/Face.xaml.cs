@@ -21,6 +21,12 @@ namespace HuntingDog.DogFace
     {
         protected readonly Log log = LogFactory.GetLog();
 
+        /// <summary>
+        /// Event raised when the Face should be hidden.
+        /// Used by VSIX package to hide the tool window.
+        /// </summary>
+        public event Action HideRequested;
+
         class SearchAsyncParam
         {
             public Int32 SequenceNumber
@@ -283,7 +289,23 @@ namespace HuntingDog.DogFace
 
         void StudioController_HideYourself()
         {
-            Connect._addInCreater.SearchWindow.Visible = false;
+            // For VSIX: Raise event to let the tool window handle hiding
+            if (HideRequested != null)
+            {
+                HideRequested();
+            }
+            else
+            {
+                // Fallback for COM Add-in (backwards compatibility)
+                try
+                {
+                    Connect._addInCreater.SearchWindow.Visible = false;
+                }
+                catch (Exception ex)
+                {
+                    log.Error("Failed to hide using COM Add-in method", ex);
+                }
+            }
         }
 
         void StudioController_OnServersAdded(List<IServer> listAdded)

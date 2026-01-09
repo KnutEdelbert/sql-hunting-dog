@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h"/>
+  <Extern href="vsshlids.h"/>
+
+  <Commands package="guidHuntingDogPackage">
+    <Groups>
+      <Group guid="guidHuntingDogCmdSet" id="HuntingDogMenuGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS"/>
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidHuntingDogCmdSet" id="HuntingDogCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidHuntingDogCmdSet" id="HuntingDogMenuGroup" />
+        <Icon guid="guidImages" id="bmpHuntingDog" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Hunting Dog (Ctrl+D)</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+
+    <Bitmaps>
+      <Bitmap guid="guidImages" href="Resources\footprint.png" usedList="bmpHuntingDog"/>
+    </Bitmaps>
+
+    <KeyBindings>
+      <!-- Global keyboard binding -->
+      <KeyBinding guid="guidHuntingDogCmdSet" id="HuntingDogCommandId"
+                  editor="guidVSStd97"
+                  key1="D" mod1="Control" />
+
+      <!-- SQL Query Editor keyboard binding -->
+      <KeyBinding guid="guidHuntingDogCmdSet" id="HuntingDogCommandId"
+                  editor="guidSQLEditorGuid"
+                  key1="D" mod1="Control" />
+    </KeyBindings>
+  </Commands>
+
+  <Symbols>
+    <GuidSymbol name="guidHuntingDogPackage" value="{B00DF00D-1234-1234-AAAA-BAADC0DE9991}" />
+
+    <GuidSymbol name="guidHuntingDogCmdSet" value="{B00DF00D-5678-5678-BBBB-BAADC0DE9992}">
+      <IDSymbol name="HuntingDogMenuGroup" value="0x1020" />
+      <IDSymbol name="HuntingDogCommandId" value="0x0100" />
+    </GuidSymbol>
+
+    <GuidSymbol name="guidImages" value="{B00DF00D-9ABC-9ABC-CCCC-BAADC0DE9993}" >
+      <IDSymbol name="bmpHuntingDog" value="1" />
+    </GuidSymbol>
+
+    <!-- SQL Query Editor Context GUID -->
+    <GuidSymbol name="guidSQLEditorGuid" value="{D4F02A6A-C5AE-4BF2-938D-F1625BDCA0E2}" />
+  </Symbols>
+</CommandTable>

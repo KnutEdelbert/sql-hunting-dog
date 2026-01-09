@@ -275,21 +275,66 @@ namespace DatabaseObjectSearcher
 
         static private void CreateSQLDocument(String sqlText, SqlConnectionInfo connInfo)
         {
+            var scriptFactory = GetScriptFactory();
+            if (scriptFactory == null)
+            {
+                log.Error("CreateSQLDocument: ScriptFactory not available");
+                return;
+            }
+
             if (!_uiConn.ContainsKey(connInfo.ServerName))
             {
-                var aci = ServiceCache.ScriptFactory.CurrentlyActiveWndConnectionInfo;
+                var aci = scriptFactory.CurrentlyActiveWndConnectionInfo;
                 _uiConn[connInfo.ServerName] = CreateFrom(connInfo);
             }
 
             var uiConn = _uiConn[connInfo.ServerName];
 
-            ServiceCache.ScriptFactory.CreateNewBlankScript(Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptType.Sql, uiConn, null);
+            scriptFactory.CreateNewBlankScript(Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptType.Sql, uiConn, null);
 
             // create new document
-            EnvDTE.TextDocument doc = (EnvDTE.TextDocument)ServiceCache.ExtensibilityModel.Application.ActiveDocument.Object(null);
-            // insert SQL definition to document
+            var dte = GetDTE();
+            if (dte != null)
+            {
+                EnvDTE.TextDocument doc = (EnvDTE.TextDocument)dte.Application.ActiveDocument.Object(null);
+                // insert SQL definition to document
+                doc.EndPoint.CreateEditPoint().Insert(sqlText);
+            }
+        }
 
-            doc.EndPoint.CreateEditPoint().Insert(sqlText);
+        // Helper methods to get ScriptFactory and DTE from either VSIX or COM Add-in
+        private static IScriptFactory GetScriptFactory()
+        {
+            try
+            {
+                if (HuntingDog.VSIX.SSMSServiceProvider.Instance != null)
+                {
+                    return HuntingDog.VSIX.SSMSServiceProvider.Instance.ScriptFactory;
+                }
+            }
+            catch
+            {
+                // Fall back to ServiceCache
+            }
+
+            return ServiceCache.ScriptFactory;
+        }
+
+        private static EnvDTE.DTE2 GetDTE()
+        {
+            try
+            {
+                if (HuntingDog.VSIX.SSMSServiceProvider.Instance != null)
+                {
+                    return HuntingDog.VSIX.SSMSServiceProvider.Instance.ExtensibilityModel;
+                }
+            }
+            catch
+            {
+                // Fall back to ServiceCache
+            }
+
+            return ServiceCache.ExtensibilityModel;
         }
 
         private static String TypeAndDefaultName(StoredProcedureParameter par)
@@ -531,8 +576,16 @@ namespace DatabaseObjectSearcher
             var mc = new ManagedConnection();
             mc.Connection = connInfo;
 
-            ServiceCache.ScriptFactory.DesignTableOrView(Microsoft.SqlServer.Management.UI.VSIntegration.Editors.DocumentType.Table,
-                DocumentOptions.ManageConnection, tbl.Urn.ToString(), mc);
+            var scriptFactory = GetScriptFactory();
+            if (scriptFactory != null)
+            {
+                scriptFactory.DesignTableOrView(Microsoft.SqlServer.Management.UI.VSIntegration.Editors.DocumentType.Table,
+                    DocumentOptions.ManageConnection, tbl.Urn.ToString(), mc);
+            }
+            else
+            {
+                log.Error("DesignTable: ScriptFactory not available");
+            }
         }
 
         public static void OpenTable(NamedSmoObject objectToSelect, SqlConnectionInfo connection)

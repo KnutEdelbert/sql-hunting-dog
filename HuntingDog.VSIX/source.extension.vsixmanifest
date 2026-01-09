@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Id="HuntingDog.VSIX.B00DF00D-1234-1234-AAAA-BAADC0DE9991" Version="2.0.0" Language="en-US" Publisher="SQL Hunting Dog" />
+    <DisplayName>SQL Hunting Dog</DisplayName>
+    <Description xml:space="preserve">Fast SQL Server object search for SSMS 18-22. Quickly find and navigate to tables, views, stored procedures, and functions without manually browsing the Object Explorer tree.</Description>
+    <MoreInfo>http://www.sql-hunting-dog.com</MoreInfo>
+    <Icon>Resources\footprint.png</Icon>
+    <PreviewImage>Resources\footprint.png</PreviewImage>
+    <Tags>SQL Server, SSMS, Search, Navigation, Database, Object Explorer</Tags>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Pro" Version="[17.0,18.0)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Dependencies>
+    <Dependency Id="Microsoft.Framework.NDP" DisplayName="Microsoft .NET Framework" d:Source="Manual" Version="[4.7.2,)" />
+  </Dependencies>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[17.0,18.0)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%;PkgdefProjectOutputGroup|" />
+  </Assets>
+</PackageManifest>
